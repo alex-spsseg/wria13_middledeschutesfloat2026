@@ -32,5 +32,6 @@
   "mobile_2": 0,
   "heading_offset": 70.0,
   "alt_checked": true,
-  "alt": 109.8
+  "alt": 109.8,
+  "assets_base": "https://pub-f83252282dea4a2a827efeea248a20ba.r2.dev/wria13_middledeschutesfloat2026/tiles/img_20260428_103556_00_769/"
 }

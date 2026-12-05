@@ -32,5 +32,6 @@
   "alt_checked": true,
   "alt": 91.59,
   "float": true,
-  "heading_confirmed": true
+  "heading_confirmed": true,
+  "assets_base": "https://pub-f83252282dea4a2a827efeea248a20ba.r2.dev/wria13_middledeschutesfloat2026/tiles/img_20260428_134157_00_914/"
 }
