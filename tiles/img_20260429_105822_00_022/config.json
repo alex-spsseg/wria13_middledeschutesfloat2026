@@ -19,7 +19,7 @@
   "basemap_url": "http://mt0.google.com/vt/lyrs=s&hl=en&x={x}&y={y}&z={z}",
   "mobile_1": 5000,
   "mobile_2": 0,
-  "heading_offset": null,
+  "heading_offset": 288.1607017638139,
   "overlays": [
     {
       "label": "Relative Elavtion Model (2024 LiDAR)",
@@ -32,5 +32,6 @@
   "alt_checked": true,
   "alt": 79.19,
   "float": true,
-  "assets_base": "https://pub-f83252282dea4a2a827efeea248a20ba.r2.dev/wria13_middledeschutesfloat2026/tiles/img_20260429_105822_00_022/"
+  "assets_base": "https://pub-f83252282dea4a2a827efeea248a20ba.r2.dev/wria13_middledeschutesfloat2026/tiles/img_20260429_105822_00_022/",
+  "heading_confirmed": true
 }
