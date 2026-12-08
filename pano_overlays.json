@@ -1,19 +1,6 @@
 {
   "camera_height": 1.7,
-  "overlays": [
-    {
-      "label": "Parcels",
-      "url": "overlays/parcels.geojson",
-      "color": "#ffcc00",
-      "fill": 0.25,
-      "width": 3,
-      "max_dist": 1000,
-      "z_offset": 0,
-      "default_on": false,
-      "map_link": "Parcels",
-      "labels": false
-    }
-  ],
+  "overlays": [],
   "ground_camera": {
     "on": true,
     "h": 3.5,
