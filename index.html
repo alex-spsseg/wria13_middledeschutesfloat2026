@@ -1113,8 +1113,8 @@
     .overlay-popup table td { padding: 1px 0; vertical-align: top; }
     .overlay-popup table td:first-child { color: #9fb2cc; padding-right: 12px; white-space: nowrap; }
     .esri-pt { background: none; border: none; display: flex; align-items: center; justify-content: center; }
-    .esri-label { background: none; border: none; box-shadow: none; padding: 0; font-weight: 600; font-size: 12px; }
-    .esri-label::before { display: none; }
+    .leaflet-tooltip.esri-label { background: none; border: none; box-shadow: none; padding: 0; font-weight: 600; font-size: 11px; line-height: 1.1; white-space: nowrap; pointer-events: none; }
+    .leaflet-tooltip.esri-label::before { display: none; }
     .leaflet-tooltip.stop-tooltip { background: rgba(14, 27, 51, 0.82); color: #ffffff; border: none; border-radius: 3px;
       padding: 2px 6px; font-size: 11px; font-weight: 600; line-height: 1.3; box-shadow: none; pointer-events: none; }
     .leaflet-tooltip-top.stop-tooltip::before { display: none; }
@@ -1366,7 +1366,7 @@
 </head>
 <body>
 
-  <div id="build-timestamp">Built 2026-12-08 11:16:12</div>
+  <div id="build-timestamp">Built 2026-12-08 12:08:36</div>
 
   <div id="status-banner"></div>
 
@@ -2904,9 +2904,20 @@
         }
 
         var labelsOn = true;
+        var labelField = '';
+        // The text drawn for a shape: the layer's chosen label field when it has one, else name or label.
+        function labelOf(props) {
+          if (!props) return '';
+          if (labelField) {
+            var v = props[labelField];
+            if (v == null) { var lf = labelField.toLowerCase(); Object.keys(props).some(function (k) { if (k.toLowerCase() === lf) { v = props[k]; return true; } return false; }); }
+            return v == null ? '' : String(v).trim();
+          }
+          return props.name || props.label || props.Name;
+        }
         function drawTag(it, us) {
           if (!labelsOn) return;
-          var label = it.props && (it.props.name || it.props.label || it.props.Name);
+          var label = labelOf(it.props);
           if (!us.length) return;
           if (!label) label = '';
           var ax = 0, ay = 0, az = 0, n = 0;
@@ -2925,6 +2936,7 @@
           if (!layer.visible) return;
           if (layer.stops && layer.stops.length && layer.stops.indexOf(pose.stop) < 0) return;
           labelsOn = layer.labels !== false;
+          labelField = layer.label_field ? String(layer.label_field) : '';
           var pr = layer.proj[side];
           var lkey = key + '|' + effMaxD(layer, pose);
           if (!pr || pr.key !== lkey) { pm('overlay recalculated'); pr = layer.proj[side] = { key: lkey, items: projectLayer(layer, pose) }; }
@@ -2966,7 +2978,7 @@
               if (probe) { if (Math.hypot(p[0] * probe.dpr - probe.px, p[1] * probe.dpr - probe.py) <= (pr_ + 9) * probe.dpr) probe.hit = { it: it, layer: layer }; return; }
               if (sel) { ctx.beginPath(); ctx.arc(p[0], p[1], (pr_ + 5) * LS, 0, Math.PI * 2); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * LS; ctx.stroke(); ctx.strokeStyle = stroke; ctx.lineWidth = lw * LS; }
               ctx.beginPath(); ctx.arc(p[0], p[1], pr_ * LS, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-              var label = it.props.label || it.props.name || it.props.Name;
+              var label = labelOf(it.props);
               if (label && labelsOn) {
                 ctx.font = 'bold ' + (12 * LS) + 'px sans-serif'; ctx.textBaseline = 'middle';
                 ctx.lineWidth = 3 * LS; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(String(label), p[0] + (pr_ + 5) * LS, p[1]);
@@ -3846,6 +3858,23 @@
             function opt(txt, checked, fn, tip) { var l = document.createElement('label'); l.style.cssText = 'cursor:pointer;display:flex;align-items:center;gap:4px;'; l.title = tip || ''; var c = document.createElement('input'); c.type = 'checkbox'; c.checked = checked; c.addEventListener('change', function () { fn(c.checked); }); var t = document.createElement('span'); t.textContent = txt; l.appendChild(c); l.appendChild(t); ol.appendChild(l); }
             var persist = withEdit && onLocalPreviewHost && !layer._drawn;
             opt('Labels', layer.labels !== false, function (v) { layer.labels = v; refresh(); if (persist) persistLayer(layer, { labels: v }); }, 'Show the names and measurements of this layer in the photo');
+            if (persist && layer.raw && layer.raw.features) {
+              var fk = {};
+              layer.raw.features.slice(0, 300).forEach(function (f) { Object.keys((f && f.properties) || {}).forEach(function (k) { if (!/^(stroke|fill|stroke-width|fill-opacity|only_stops|_hidden|group)$/.test(k)) fk[k] = 1; }); });
+              var fkeys = Object.keys(fk).sort();
+              if (layer.label_field && fkeys.indexOf(layer.label_field) < 0) fkeys.unshift(layer.label_field);
+              if (fkeys.length) {
+                var fl = document.createElement('label'); fl.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;';
+                fl.title = 'Which attribute is written next to each shape. Default uses name or label.';
+                var ft = document.createElement('span'); ft.textContent = 'Label field:';
+                var fs = document.createElement('select'); fs.style.cssText = 'flex:1;min-width:0;background:#0e1b33;color:#fff;border:1px solid #019fc4;border-radius:3px;padding:2px;font-size:11px;';
+                var fo = document.createElement('option'); fo.value = ''; fo.textContent = 'default (name)'; fs.appendChild(fo);
+                fkeys.forEach(function (k) { var op = document.createElement('option'); op.value = k; op.textContent = k; fs.appendChild(op); });
+                fs.value = layer.label_field || '';
+                fs.addEventListener('change', function () { if (fs.value) layer.label_field = fs.value; else delete layer.label_field; persistLayer(layer, { label_field: fs.value }); refresh(); });
+                fl.appendChild(ft); fl.appendChild(fs); ol.appendChild(fl);
+              }
+            }
             if (persist) opt('Show on load', layer.default_on !== false && layer.default_on !== 0, function (v) { layer.default_on = v; persistLayer(layer, { default_on: v }); }, 'Whether this layer is switched on when the tour opens');
             if (persist && mapReg()) {
               var lk = document.createElement('label'); lk.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;';
@@ -5930,10 +5959,20 @@
     var XYZ_NATIVE_MAX_ZOOM = 20; // deepest real level assumed for plain XYZ basemaps such as Google satellite
     // Pins a tile layer to its last real level and sets the map's zoom boundary from the deepest layer.
     var tileTopLayers = [];
+    // Optional visible zoom range of an overlay (show_min_zoom / show_max_zoom, whole numbers). Outside it the layer is
+    // not requested or drawn, and the layers control greys out its checkbox. Returns {min, max}, each null when unset.
+    function overlayZoomRange(o) {
+      var pick = function (v) {
+        if (v === undefined || v === null || v === '') return null;
+        var n = Number(v);
+        return isFinite(n) && n >= 0 ? Math.round(n) : null;
+      };
+      return { min: pick(o.show_min_zoom), max: pick(o.show_max_zoom) };
+    }
     function applyTileTop(layer, top) {
       top = Math.min(top, TILE_HARD_CEILING);
       layer.options.maxNativeZoom = top;
-      layer.options.maxZoom = TILE_HARD_CEILING;
+      layer.options.maxZoom = (layer._visMax != null) ? Math.min(layer._visMax, TILE_HARD_CEILING) : TILE_HARD_CEILING;
       layer._lodTop = top;
       if (tileTopLayers.indexOf(layer) < 0) tileTopLayers.push(layer);
       tileNativeMax = 0;
@@ -7667,6 +7706,9 @@
             // Typed color in the overlay settings = one flat color. Blank color =
             // use the symbology and labels saved on the service (read from its metadata).
             var layerOpts = { url: o.url, pane: paneName };
+            var zr = overlayZoomRange(o);
+            if (zr.min !== null) layerOpts.minZoom = zr.min;
+            if (zr.max !== null) layerOpts.maxZoom = zr.max;
             var serviceRenderer = null;
             var labelInfo = null; // { expr, color, halo }
             var flatColor = o.color || '#019FC4';
@@ -7716,22 +7758,76 @@
             var HIDDEN_FIELD_RE = /^(objectid|fid$|globalid|shape|st_area|st_length|esrignss|gnss_|created_(user|date)|last_edited_(user|date)|creationdate|creator|editdate|editor)/i;
             var labelText = function (props) {
               if (!labelInfo || !props) return '';
+              if (labelInfo.field) {
+                var fv = props[labelInfo.field];
+                if (fv == null) { var lf = labelInfo.field.toLowerCase(); Object.keys(props).some(function (k) { if (k.toLowerCase() === lf) { fv = props[k]; return true; } return false; }); }
+                return fv == null ? '' : String(fv).trim();
+              }
               var t = labelInfo.expr.replace(/\[([^\]]+)\]|\$feature\.([A-Za-z0-9_]+)/g, function (m, f1, f2) {
                 var v = props[f1 || f2];
                 return v == null ? '' : String(v);
               });
               return t.trim();
             };
+            var hideNewLabel = function (e) {
+              var el = e.tooltip && e.tooltip._container;
+              if (el) el.style.visibility = 'hidden';
+              scheduleDeclutter();
+            };
             var attachLabel = function (l) {
               if (!labelInfo || !l || !l.feature) return;
               var txt = labelText(l.feature.properties);
               if (l.unbindTooltip) l.unbindTooltip();
-              if (!txt) return;
+              // Below the label zoom no tooltip is created at all, so panning a zoomed out map does no label work.
+              if (!txt || (siteMap && siteMap.getZoom() < labelMinZoom)) return;
               var halo = labelInfo.halo || 'rgba(0,0,0,0.8)';
               var content = '<span style="color:' + (labelInfo.color || '#fff') + ';text-shadow:-1px -1px 0 ' + halo +
                             ',1px -1px 0 ' + halo + ',-1px 1px 0 ' + halo + ',1px 1px 0 ' + halo + ';">' + escapeHtml(txt) + '</span>';
-              l.bindTooltip(content, { permanent: true, direction: 'right', offset: [8, 0], className: 'esri-label', pane: 'tooltipPane' });
+              var isPt = /Point/.test((l.feature.geometry && l.feature.geometry.type) || '');
+              l.bindTooltip(content, { permanent: true, direction: isPt ? 'right' : 'center', offset: isPt ? [8, 0] : [0, 0], className: 'esri-label', pane: 'tooltipPane' });
+              // A new label stays hidden until the overlap pass has placed it, so nothing flashes while panning.
+              l.off('tooltipopen', hideNewLabel); l.on('tooltipopen', hideNewLabel);
+              hideNewLabel({ tooltip: l.getTooltip && l.getTooltip() });
             };
+            // Labels only draw from LABEL_MIN_ZOOM (or the overlay's label_min_zoom), and any label that would land on
+            // top of one already placed is hidden, so a dense layer reads as a clean set of names instead of a pile.
+            var labelMinZoom = (o.label_min_zoom !== undefined && o.label_min_zoom !== null && o.label_min_zoom !== '' && isFinite(Number(o.label_min_zoom))) ? Number(o.label_min_zoom) : 16;
+            var declutterTimer = null;
+            var declutter = function () {
+              declutterTimer = null;
+              if (!labelInfo || !siteMap || !siteMap.hasLayer(featLayer)) return;
+              var els = [];
+              featLayer.eachFeature(function (l) {
+                var t = l.getTooltip && l.getTooltip(), el = t && t._container;
+                if (el) els.push(el);
+              });
+              var mr = siteMap.getContainer().getBoundingClientRect(), taken = [];
+              var rects = els.map(function (el) { return el.getBoundingClientRect(); });
+              els.forEach(function (el, i) {
+                var r = rects[i];
+                if (r.right < mr.left || r.left > mr.right || r.bottom < mr.top || r.top > mr.bottom) return;
+                for (var k = 0; k < taken.length; k++) {
+                  var q = taken[k];
+                  if (r.left < q.right + 2 && r.right > q.left - 2 && r.top < q.bottom + 1 && r.bottom > q.top - 1) { el.style.visibility = 'hidden'; return; }
+                }
+                el.style.visibility = '';
+                taken.push(r);
+              });
+            };
+            var scheduleDeclutter = function () { if (!declutterTimer) declutterTimer = setTimeout(declutter, 120); };
+            var labelsBound = null;
+            var syncLabelZoom = function () {
+              if (!labelInfo) return;
+              var on = siteMap.getZoom() >= labelMinZoom;
+              if (on === labelsBound) return;
+              labelsBound = on;
+              featLayer.eachFeature(attachLabel);   // binds every label at or past the label zoom, removes them below it
+            };
+            siteMap.on('zoomend', syncLabelZoom);
+            siteMap.on('zoomend moveend', scheduleDeclutter);
+            featLayer.on('createfeature load add', scheduleDeclutter);
+            // A label field picked in the publisher wins over the labels saved on the service.
+            if (o.label_field) labelInfo = { field: String(o.label_field), color: '#fff', halo: null };
             try {
               featLayer.on('createfeature', function (e) {
                 try { attachLabel(featLayer.getFeature(e.feature.id)); } catch (e3) {}
@@ -7753,7 +7849,7 @@
                     });
                   } catch (e4) {}
                 }
-                var li = !o.color && di && di.labelingInfo && di.labelingInfo[0];
+                var li = !o.label_field && !o.color && di && di.labelingInfo && di.labelingInfo[0];
                 if (li) {
                   var expr = li.labelExpression || (li.labelExpressionInfo && (li.labelExpressionInfo.value || li.labelExpressionInfo.expression)) || '';
                   if (/\[[^\]]+\]|\$feature\.[A-Za-z0-9_]+/.test(expr) && !/[()+]/.test(expr.replace(/\[[^\]]+\]/g, ''))) {
@@ -7785,7 +7881,11 @@
               });
             }
           } else {
-            layer = L.tileLayer(o.url, { maxZoom: 22, opacity: opacity, attribution: 'Imagery: SPSSEG', pane: paneName });
+            var tzr = overlayZoomRange(o);
+            var tileOpts = { maxZoom: tzr.max !== null ? tzr.max : 22, opacity: opacity, attribution: 'Imagery: SPSSEG', pane: paneName };
+            if (tzr.min !== null) tileOpts.minZoom = tzr.min;
+            layer = L.tileLayer(o.url, tileOpts);
+            if (tzr.max !== null) layer._visMax = tzr.max;
             applyEsriTileLods(layer, o.url, o.max_zoom);
           }
           overlayLayers[o.label || 'Overlay'] = layer;
