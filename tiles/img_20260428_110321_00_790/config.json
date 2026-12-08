@@ -12,9 +12,9 @@
   "autorotate": false,
   "hotspots_1": [
     {
-      "yaw": 4.007156390687586,
+      "yaw": 3.9371764783607492,
       "pitch": 0,
-      "title": "Upstream \u00b7 Stop 21",
+      "title": "Upstream \u00b7 Day 1 - Stop 21 \u00b7 220 ft",
       "text": "",
       "link": "",
       "category": "link",
@@ -22,9 +22,9 @@
       "target": "img_20260428_110132_00_789"
     },
     {
-      "yaw": 0.6074801478864204,
+      "yaw": 0.5375002355595839,
       "pitch": 0,
-      "title": "Downstream \u00b7 Stop 23",
+      "title": "Downstream \u00b7 Day 1 - Stop 23 \u00b7 138 ft",
       "text": "",
       "link": "",
       "category": "link",

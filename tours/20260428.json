@@ -3984,7 +3984,15 @@
   "basemap_url": "http://mt0.google.com/vt/lyrs=s&hl=en&x={x}&y={y}&z={z}",
   "overlays": [
     {
-      "label": "Relative Elavtion Model (2024 LiDAR)",
+      "label": "Parcels",
+      "url": "https://tconline.co.thurston.wa.us/server/rest/services/Common_Layers/Parcels/FeatureServer/4",
+      "opacity": 1.0,
+      "default_on": true,
+      "type": "feature",
+      "popup": false
+    },
+    {
+      "label": "REM (2024 LiDAR)",
       "url": "https://tiles.arcgis.com/tiles/buuvDFFARQiOEbVZ/arcgis/rest/services/DeschutesLidar2024_REM_CMZ_middledeschutes/MapServer/tile/{z}/{y}/{x}",
       "opacity": 0.8,
       "default_on": true,

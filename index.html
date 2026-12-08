@@ -345,7 +345,7 @@
       background-repeat: no-repeat;
     }
     #container.swapped #pano-resize-handle { display: block; }
-    /* While swapped, the swap button already does what Bigger would (it puts the map back), so Bigger steps aside. */
+    /* While swapped, the swap button already does what Enlarge would (it puts the map back), so Enlarge steps aside. */
     #container.swapped #site-map-expand-btn { display: none !important; }
     /* Swapped, the map's zoom and swap buttons join the other map tools on the right, under the layers button. On the left they
     sat beside the stop list and moved whenever it opened or closed. Touch screens keep their own layout. */
@@ -619,7 +619,8 @@
     #info-panel {
       background: linear-gradient(180deg, #162a52 0%, #132447 100%);
       border: 1px solid #1b3f95; border-radius: 14px;
-      width: 100%; max-width: 400px; max-height: 90vh; overflow-y: auto;
+      width: 100%; max-width: 470px; max-height: 90vh; overflow: hidden;
+      display: flex; flex-direction: column;
       padding: 14px 14px 16px; color: #e8eef7; position: relative;
       box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(1, 159, 196, 0.12);
     }
@@ -642,7 +643,9 @@
       display: flex; align-items: center; justify-content: center;
     }
     #info-stage > svg { width: 100%; height: 100%; display: block; }
-    #info-content { padding: 14px 8px 0; }
+    #info-stage { flex: none; }
+    /* The card keeps one height for every step (set when it opens), so Back and Next never move. Long steps scroll inside. */
+    #info-content { padding: 14px 8px 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
     #info-step-count {
       font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
       text-transform: uppercase; color: #019fc4; margin-bottom: 4px;
@@ -686,7 +689,7 @@
 
     #info-footer {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 8px 0;
+      padding: 10px 8px 0; flex: none;
     }
     #info-dots { display: flex; gap: 7px; }
     .info-dot {
@@ -1260,6 +1263,14 @@
     #edit-tools-panel .edit-tool-btn.danger { border-color: rgba(224, 85, 85, 0.8); color: #ffb3b3; background: transparent; }
     #edit-tools-panel .edit-tool-btn.danger:hover { background: #e05555; color: #fff; }
     #edit-tools-panel .edit-tool-btn.active { background: #b366ff; color: #1a0e33; border-color: #fff; }
+    #edit-tools-panel.wide { width: 440px; }
+    #edit-tools-panel.collapsed #edit-scroll { display: none; }
+    #edit-tools-panel.collapsed #edit-tools-header { border-bottom: 0; }
+    .eh-btns { display: flex; align-items: center; gap: 5px; }
+    .eh-btn { background: none; border: 1px solid rgba(179, 102, 255, 0.55); color: #e6ccff; border-radius: 5px; width: 24px; height: 20px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0; }
+    .eh-btn:hover { background: #b366ff; color: #1a0e33; }
+    #overlay-edit-host .ov-lset { margin: 2px 0 6px 22px; }
+    #overlay-edit-host .ov-lset > summary { cursor: pointer; font-size: 11px; color: #9ff3ff; padding: 2px 0; font-weight: normal; }
     .eg-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .eg-row2 > .edit-tool-btn[style*="display: none"], .eg-row2 > .edit-tool-btn[style*="display:none"] { display: none; }
     .eg-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid rgba(179, 102, 255, 0.3); border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
@@ -1355,7 +1366,7 @@
 </head>
 <body>
 
-  <div id="build-timestamp">Built 2026-12-06 14:36:15</div>
+  <div id="build-timestamp">Built 2026-12-08 11:16:12</div>
 
   <div id="status-banner"></div>
 
@@ -1484,7 +1495,7 @@
 
     <div id="edit-tools-panel" style="display:none;">
       <div id="edit-tools-header">
-        <div class="eh-top"><span class="eh-title">Editing tools</span><span class="eh-badge">Local preview</span></div>
+        <div class="eh-top"><span class="eh-title">Editing tools</span><span class="eh-btns"><span class="eh-badge">Local preview</span><button type="button" id="edit-wide-btn" class="eh-btn" title="Make this panel wider or narrower">&#8596;</button><button type="button" id="edit-collapse-btn" class="eh-btn" title="Collapse this panel">&#9662;</button></span></div>
         <div class="eh-stop"><span id="edit-stop-name">No stop open</span><span id="edit-unsaved" style="display:none;"></span></div>
       </div>
       <div id="edit-scroll">
@@ -1696,6 +1707,61 @@
     // The soft copy stays up at least this long before the sharp one fades in, so a fast connection does not
     // turn the swap into a flicker.
     var MIN_SOFT_MS = 1200;
+    // Frame logger for finding what makes panning stutter. Add &perf=1 to the address: a small box shows every frame
+    // that took over 50 ms and which jobs (full resolution download, swap, terrain, overlay) ran just before it.
+    var perfMark = function () {};
+    (function () {
+      if (!/[?&]perf=1(&|$)/.test(location.search)) return;
+      var box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99999;background:rgba(0,0,0,0.82);color:#9ff3ff;font:11px/1.4 monospace;padding:6px 8px;border-radius:6px;max-width:520px;max-height:70vh;overflow:hidden;pointer-events:none;white-space:pre-wrap;';
+      var marks = [], longs = [], total = 0, count = 0, last = performance.now(), start = last;
+      perfMark = function (label) { marks.push([performance.now(), label]); if (marks.length > 60) marks.shift(); };
+      // Putting a photo on the graphics card is one call per picture. Time it and say how big the picture was.
+      try {
+        ['WebGLRenderingContext', 'WebGL2RenderingContext'].forEach(function (n) {
+          var C = window[n]; if (!C || !C.prototype.texImage2D) return;
+          var orig = C.prototype.texImage2D;
+          C.prototype.texImage2D = function () {
+            var t = performance.now(), r = orig.apply(this, arguments), d = performance.now() - t;
+            if (d > 15) { var a = arguments[arguments.length - 1]; perfMark('graphics upload ' + Math.round(d) + ' ms' + (a && a.width ? ' (' + a.width + 'x' + a.height + ' px)' : '')); }
+            return r;
+          };
+        });
+      } catch (e) { /* cannot time uploads here */ }
+      function frame(now) {
+        var gap = now - last; last = now; count++;
+        if (gap > 50 && count > 5) {
+          total++;
+          var near = marks.filter(function (m) { return now - m[0] < 1500; }).map(function (m) { return m[1]; });
+          var uniq = near.filter(function (x, i) { return near.indexOf(x) === i; });
+          longs.push(((now - start) / 1000).toFixed(1) + 's  ' + Math.round(gap) + ' ms  ' + (uniq.length ? 'after: ' + uniq.join(', ') : 'nothing logged'));
+          if (longs.length > 12) longs.shift();
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      // Chrome can say exactly what a slow frame was spent on: which script ran (and what started it) versus drawing the page.
+      var loafs = [];
+      try {
+        new PerformanceObserver(function (list) {
+          list.getEntries().forEach(function (e) {
+            if (e.duration < 50) return;
+            var js = 0, parts = [];
+            (e.scripts || []).forEach(function (sc) {
+              js += sc.duration;
+              parts.push(Math.round(sc.duration) + ' ms ' + (sc.invokerType || '') + ' ' + String(sc.invoker || sc.sourceFunctionName || '').slice(0, 44));
+            });
+            var pre = Math.max(0, (e.renderStart || e.startTime) - e.startTime), rend = Math.max(0, e.duration - pre);
+            marks.forEach(function (m) { if (m[0] >= e.startTime - 30 && m[0] <= e.startTime + e.duration + 30) parts.push('inside: ' + m[1]); });
+            loafs.push(((e.startTime - start) / 1000).toFixed(1) + 's  ' + Math.round(e.duration) + ' ms total' + (js || e.renderStart ? ': scripts ' + Math.round(js) + ', drawing ' + Math.round(rend) : '') + '\n    ' + (parts.slice(0, 5).join('\n    ') || 'no script named'));
+            if (loafs.length > 6) loafs.shift();
+          });
+        }).observe({ type: 'long-animation-frame', buffered: true });
+      } catch (e) { /* this browser cannot name the cause */ }
+      document.addEventListener('DOMContentLoaded', function () { document.body.appendChild(box); });
+      if (document.body) document.body.appendChild(box);
+      setInterval(function () { box.textContent = 'Frame log (&perf=1)\nSlow frames (over 50 ms): ' + total + '\n' + (loafs.length ? 'What each one was spent on:\n' + loafs.join('\n') : (longs.length ? longs.join('\n') : 'none yet')); }, 500);
+    })();
     var stopUpgradeAbort = null, hdPillHideTimer = null;
     function showHdPill(frac, label) {
       var pill = document.getElementById('hd-pill');
@@ -1771,6 +1837,7 @@
     // Once the stop on screen is as sharp as it will get, quietly fetch the next stop's small copy (about 5 MB)
     // so pressing Next shows it almost at once. Skipped on slow or data saving connections.
     function prefetchNextStop(currentSid) {
+      perfMark('next stop photo prefetch');
       if (connectionIsSlow()) return;
       // A desktop that loads full photos directly never uses the small copy, so there is nothing to fetch ahead.
       if (!isMobileDevice() && (!STAGED_LOADING || onLocalPreviewHost)) return;
@@ -1805,6 +1872,7 @@
       // does not start a big download that is then thrown away.
       var delay = (conn.downlink == null || conn.downlink >= 5) ? 400 : 1500;
       stopUpgradeTimer = setTimeout(function () {
+        perfMark('full photo download started');
         var img = new Image();
         stopUpgradeImg = img;
         var finishDownload = function () {
@@ -1821,6 +1889,7 @@
           var swapIn = function () {
           if (upg.done || activeTourSiteId !== upg.sid) { hideHdPill(); return; }
           try {
+            perfMark('full photo swap');
             var oldLayers = upg.scene.listLayers().slice();
             var layer = upg.scene.createLayer({
               source: Marzipano.ImageUrlSource.fromString(upg.fullUrl),
@@ -1832,6 +1901,7 @@
             var canFade = false;
             try { layer.mergeEffects({ opacity: 0 }); canFade = true; } catch (e) { /* swaps without the fade */ }
             var dropOld = function () {
+              perfMark('full photo swap finished');
               hideHdPill();
               oldLayers.forEach(function (l) { try { upg.scene.destroyLayer(l); } catch (e) { /* already gone */ } });
               setTimeout(function () { prefetchNextStop(upg.sid); }, 800);
@@ -1953,6 +2023,34 @@
       tabIds.forEach(function (id) { tabObs.observe(document.getElementById(id), { attributes: true, attributeFilter: ['style'] }); });
       applyTabs();
 
+      // Collapse to just the header, or widen the panel. Both are remembered.
+      var ui = { collapsed: false, wide: false };
+      try { var _u = JSON.parse(localStorage.getItem('editToolsUi') || 'null'); if (_u) { ui.collapsed = !!_u.collapsed; ui.wide = !!_u.wide; } } catch (e) { /* storage blocked */ }
+      var colBtn = document.getElementById('edit-collapse-btn'), wideBtn = document.getElementById('edit-wide-btn');
+      function applyUi() {
+        panel.classList.toggle('collapsed', ui.collapsed);
+        panel.classList.toggle('wide', ui.wide);
+        colBtn.innerHTML = ui.collapsed ? '&#9656;' : '&#9662;';
+        colBtn.title = ui.collapsed ? 'Open the editing tools' : 'Collapse this panel';
+        wideBtn.title = ui.wide ? 'Make this panel narrower' : 'Make this panel wider';
+        try { localStorage.setItem('editToolsUi', JSON.stringify(ui)); } catch (e) { /* storage blocked */ }
+      }
+      colBtn.addEventListener('click', function () { ui.collapsed = !ui.collapsed; applyUi(); });
+      wideBtn.addEventListener('click', function () { ui.wide = !ui.wide; if (ui.wide) ui.collapsed = false; applyUi(); });
+      document.getElementById('edit-tools-header').addEventListener('dblclick', function (e) { if (e.target.closest('button')) return; ui.collapsed = !ui.collapsed; applyUi(); });
+      applyUi();
+      // The Overlays button in the control bar lands here while editing: open (or fold away) the Overlays tab instead of a second list.
+      window.toggleEditTab = function (tab) {
+        if (panel.style.display === 'none' || document.body.classList.contains('flat-stop')) return false;
+        var g = document.getElementById(tab);
+        if (!g || g.style.display === 'none') return false;
+        if (curTab === tab && !ui.collapsed) { ui.collapsed = true; applyUi(); return true; }
+        ui.collapsed = false; curTab = tab;
+        try { localStorage.setItem('editToolsTab', curTab); } catch (e) { /* storage blocked */ }
+        applyUi(); applyTabs();
+        return true;
+      };
+
       // Header: which stop is open, and how much is waiting to be saved.
       function updateEditHeader() {
         if (panel.style.display === 'none') return;   // published tours never show the editing tools
@@ -1970,6 +2068,8 @@
           var parts = [];
           if (hs) parts.push(hs + ' hotspot' + (hs > 1 ? 's' : ''));
           if (ps) parts.push(ps + ' position' + (ps > 1 ? 's' : ''));
+          var ds = 0; try { ds = PanoOverlay._drawn().length; } catch (e2) { ds = 0; }
+          if (ds) parts.push(ds + ' shape' + (ds > 1 ? 's' : ''));
           var u = document.getElementById('edit-unsaved');
           u.textContent = parts.length ? 'Unsaved: ' + parts.join(', ') : '';
           u.style.display = parts.length ? '' : 'none';
@@ -2324,16 +2424,138 @@
       // Ground under every vertex comes from the DEM, so shapes sit on the real ground from any stop. DEM heights are NAVD88
       // metres while the drone altitude is ellipsoidal, so 'altCorr' (metres added to the camera altitude) bridges the two.
       // It is worked out automatically from the first drone stop (takeoff assumed near ground level) and can be edited.
+      function pm(label) { try { perfMark(label); } catch (e) { /* frame logger is off */ } }
       var terrainOn = true, altCorr = 21, altCorrAuto = false, demCache = {}, demStatus = '', demVer = 0, stopAdj = {};
       function corrFor(p) { return altCorr + ((p && stopAdj[p.stop]) || 0); }
+      // Ground based camera (set per tour in pano_overlays.json as ground_camera: {on, h}): for ground photos whose GPS
+      // height cannot be trusted, the camera is put h metres above the terrain at the photo's own position instead.
+      var groundCam = { on: false, h: 2.7, max: 100, fine: false, own: false, terrain: null };       // max: layers are drawn only this far from a ground photo (0 = no limit)
+      function isGroundPose(p) { return !!(p && !(p.rel_alt != null && isFinite(p.rel_alt) && p.rel_alt > 2)); }
+      // How far out a layer is drawn from this photo. Ground photos use the tour's ground limit; drone photos keep the layer's own.
+      function effMaxD(layer, p) {
+        var m = layer.max_dist != null ? layer.max_dist : 300;
+        if (layer._drawn || !isGroundPose(p)) return m;
+        var own = layer.ground_max != null ? Number(layer.ground_max) : null;
+        if (own != null && isFinite(own) && own > 0) return own;               // this layer's own distance on ground photos
+        if (own === 0) return m;                                               // 0: no ground limit for this layer
+        return groundCam.max > 0 ? Math.min(m, groundCam.max) : m;
+      }
+      function lerpV(a, b, t) { var x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t; return { x: x, y: y, z: z, d: Math.sqrt(x * x + y * y + z * z) }; }
+      function segInDisk(a, b, R) {
+        var dx = b.x - a.x, dz = b.z - a.z, A = dx * dx + dz * dz, c = a.x * a.x + a.z * a.z - R * R;
+        if (A < 1e-12) return c <= 0 ? [0, 1] : null;
+        var B = 2 * (a.x * dx + a.z * dz), disc = B * B - 4 * A * c;
+        if (disc <= 0) return null;
+        var sq = Math.sqrt(disc), t0 = Math.max(0, (-B - sq) / (2 * A)), t1 = Math.min(1, (-B + sq) / (2 * A));
+        return t0 < t1 ? [t0, t1] : null;
+      }
+      // The parts of a path that lie within R metres (horizontally) of the camera, as separate runs.
+      function runsInDisk(pts, closed, R) {
+        var n = pts.length, runs = [], cur = null, m = closed ? n : n - 1;
+        for (var i = 0; i < m; i++) {
+          var a = pts[i], b = pts[(i + 1) % n], iv = segInDisk(a, b, R);
+          if (!iv) { cur = null; continue; }
+          var pa = iv[0] === 0 ? a : lerpV(a, b, iv[0]), pb = iv[1] === 1 ? b : lerpV(a, b, iv[1]);
+          if (cur && iv[0] === 0) cur.push(pb); else { cur = [pa, pb]; runs.push(cur); }
+          if (iv[1] < 1) cur = null;
+        }
+        return runs;
+      }
+      // Polygon fill limited to the disk (Sutherland Hodgman against a 36 sided disk).
+      function clipRingDisk(pts, R) {
+        var N = 36, rr = R / Math.cos(Math.PI / N), cp = [], out = pts, k;
+        for (k = 0; k < N; k++) cp.push({ x: rr * Math.cos(2 * Math.PI * k / N), z: rr * Math.sin(2 * Math.PI * k / N) });
+        for (k = 0; k < N && out.length; k++) {
+          var A = cp[k], B = cp[(k + 1) % N], inp = out; out = [];
+          var side = function (p) { return (B.x - A.x) * (p.z - A.z) - (B.z - A.z) * (p.x - A.x); };
+          for (var i = 0; i < inp.length; i++) {
+            var cu = inp[i], pv = inp[(i + inp.length - 1) % inp.length], sc = side(cu), sp = side(pv);
+            if (sc >= 0) { if (sp < 0) out.push(lerpV(pv, cu, sp / (sp - sc))); out.push(cu); }
+            else if (sp >= 0) out.push(lerpV(pv, cu, sp / (sp - sc)));
+          }
+        }
+        return out;
+      }
+      function clipItemToRadius(res, R) {
+        var beyond = res.rings.some(function (r) { return r.some(function (v) { return Math.sqrt(v.x * v.x + v.z * v.z) > R; }); });
+        if (!beyond) return;
+        if (res.kind === 'line') {
+          res.rings = runsInDisk(res.rings[0], false, R);
+        } else if (res.kind !== 'point') {
+          res.fillRings = res.rings.map(function (r) { return clipRingDisk(r, R); }).filter(function (r) { return r.length >= 3; });
+          res.strokeRuns = [];
+          res.rings.forEach(function (r) { runsInDisk(r, true, R).forEach(function (run) { res.strokeRuns.push(run); }); });
+          if (!res.strokeRuns.length) res.minD = Infinity;
+        }
+        if (res.kind === 'line' && !res.rings.length) res.minD = Infinity;
+      }
+      function groundOn(p) { return !!(groundCam.on && p && !(p.rel_alt != null && isFinite(p.rel_alt) && p.rel_alt > 2)); }
+      function camZOf(p, dem) {
+        if (groundOn(p)) { var z0 = dem ? demZ(dem, p.lat, p.lng) : null; return (z0 == null ? 0 : z0) + groundCam.h + ((p && stopAdj[p.stop]) || 0); }
+        return p.alt + corrFor(p);
+      }
       try { var tsv = JSON.parse(localStorage.getItem('panoTerrain') || '{}'); if (tsv.on === false) terrainOn = false; if (tsv.corr != null && isFinite(tsv.corr) && tsv.v === 2) { altCorr = tsv.corr; altCorrAuto = false; } if (tsv.v === 2 && tsv.adj && typeof tsv.adj === 'object') stopAdj = tsv.adj; } catch (e) { /* ok */ }
       function saveTerrain() { try { localStorage.setItem('panoTerrain', JSON.stringify({ v: 2, on: terrainOn, corr: altCorrAuto ? null : altCorr, adj: stopAdj })); } catch (e) { /* ok */ } }
       var DEM_HALF = 300, DEM_N = 61;                       // 600 m square at 10 m spacing
       var DEM_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/getSamples';
-      function demKey(p) { return String(p.stop || (p.lat.toFixed(5) + ',' + p.lng.toFixed(5))); }
+      // Fine terrain: ground photos get a 2 m grid out to 120 m instead of the 10 m grid out to 300 m. Aerial photos keep the wide grid.
+      function fineFor(p) { return !!(groundCam.fine && p && isGroundPose(p)); }
+      // Own terrain: a file baked from the user's lidar (tiles/<stop>/terrain.json). A stop without one falls back to the national data.
+      // Library terrain: height tiles made by the Rasters Library from the user's lidar (about 3 ft cells), used for ground,
+      // drone and overview stops. Where the tiles do not cover a stop, that stop falls back to the national data.
+      var ownMissing = {}, terrTiles = {};
+      function ownFor(p) { return !!(groundCam.own && groundCam.terrain && groundCam.terrain.url && p && !ownMissing[String(p.stop || p.lat + ',' + p.lng)]); }
+      function terrTile(T, x, y) {                       // one 256 px height tile as a Float32Array (NaN = no data), or null when the library has none there
+        var url = T.url.replace('{z}', T.zoom).replace('{x}', x).replace('{y}', y);
+        if (terrTiles[url]) return terrTiles[url];
+        return (terrTiles[url] = new Promise(function (resolve) {
+          var im = new Image(); im.crossOrigin = 'anonymous';
+          im.onload = function () {
+            try {
+              var c = document.createElement('canvas'); c.width = c.height = 256;
+              var cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0);
+              var d = cx.getImageData(0, 0, 256, 256).data, out = new Float32Array(65536);
+              for (var i = 0; i < 65536; i++) out[i] = d[4 * i + 3] < 128 ? NaN : T.offset + ((d[4 * i] << 8) | d[4 * i + 1]) * T.step;
+              resolve(out);
+            } catch (e) { resolve(null); }
+          };
+          im.onerror = function () { resolve(null); };
+          im.src = url;
+        }));
+      }
+      function fillFromTiles(g, T) {                      // samples the grid from the tiles; returns a promise
+        var z = T.zoom, W = 256 * Math.pow(2, z), n = g.n, i, j;
+        function px(lng) { return (lng + 180) / 360 * W; }
+        function py(lat) { var s = Math.sin(lat * D2R); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * W; }
+        var xs = new Array(n), ys = new Array(n), minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (j = 0; j < n; j++) { xs[j] = px(g.lng0 + j * g.dLng); if (xs[j] < minX) minX = xs[j]; if (xs[j] > maxX) maxX = xs[j]; }
+        for (i = 0; i < n; i++) { ys[i] = py(g.lat0 + i * g.dLat); if (ys[i] < minY) minY = ys[i]; if (ys[i] > maxY) maxY = ys[i]; }
+        var tx0 = Math.floor((minX - 1) / 256), tx1 = Math.floor((maxX + 1) / 256), ty0 = Math.floor((minY - 1) / 256), ty1 = Math.floor((maxY + 1) / 256), jobs = [], keys = [];
+        for (var ty = ty0; ty <= ty1; ty++) for (var tx = tx0; tx <= tx1; tx++) { keys.push(tx + '/' + ty); jobs.push(terrTile(T, tx, ty)); }
+        return Promise.all(jobs).then(function (tiles) {
+          var byKey = {}; keys.forEach(function (k, q) { byKey[k] = tiles[q]; });
+          function at(gx, gy) {                           // value of one source pixel, NaN where there is none
+            var t = byKey[Math.floor(gx / 256) + '/' + Math.floor(gy / 256)];
+            return t ? t[(gy - Math.floor(gy / 256) * 256) * 256 + (gx - Math.floor(gx / 256) * 256)] : NaN;
+          }
+          var vals = new Array(n * n);
+          for (i = 0; i < n; i++) {
+            var fy = ys[i] - 0.5, y0 = Math.floor(fy), ty2 = fy - y0;
+            for (j = 0; j < n; j++) {
+              var fx = xs[j] - 0.5, x0 = Math.floor(fx), tx2 = fx - x0;
+              var a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1), v;
+              if (a === a && b === b && c === c && d === d) v = (a * (1 - tx2) + b * tx2) * (1 - ty2) + (c * (1 - tx2) + d * tx2) * ty2;
+              else { var sum = 0, cnt = 0; [a, b, c, d].forEach(function (q) { if (q === q) { sum += q; cnt++; } }); v = cnt ? sum / cnt : NaN; }
+              vals[i * n + j] = v;
+            }
+          }
+          g.vals = vals;
+        });
+      }
+      function demKey(p) { return String(p.stop || (p.lat.toFixed(5) + ',' + p.lng.toFixed(5))) + (ownFor(p) ? '|own' : (fineFor(p) ? '|fine' : '')); }
       function demFetchRows(g, r0, r1) {
         var pts = [];
-        for (var r = r0; r < r1; r++) for (var c = 0; c < DEM_N; c++) pts.push([g.lng0 + c * g.dLng, g.lat0 + r * g.dLat]);
+        for (var r = r0; r < r1; r++) for (var c = 0; c < g.n; c++) pts.push([g.lng0 + c * g.dLng, g.lat0 + r * g.dLat]);
         var body = 'geometry=' + encodeURIComponent(JSON.stringify({ points: pts, spatialReference: { wkid: 4326 } })) +
           '&geometryType=esriGeometryMultipoint&returnFirstValueOnly=true&interpolation=RSP_BilinearInterpolation&f=json';
         function parse(j) {
@@ -2343,10 +2565,10 @@
             var sm = smp[i], v = parseFloat(sm && sm.value), col, row;
             if (sm && sm.location && isFinite(sm.location.x) && isFinite(sm.location.y)) {      // place each value by its own coordinates
               col = Math.round((sm.location.x - g.lng0) / g.dLng); row = Math.round((sm.location.y - g.lat0) / g.dLat);
-            } else if (smp.length === pts.length) { col = i % DEM_N; row = r0 + Math.floor(i / DEM_N); }
+            } else if (smp.length === pts.length) { col = i % g.n; row = r0 + Math.floor(i / g.n); }
             else continue;
-            if (col < 0 || col >= DEM_N || row < 0 || row >= DEM_N) continue;
-            if (isFinite(v) && v > -500) { g.vals[row * DEM_N + col] = v; got++; }
+            if (col < 0 || col >= g.n || row < 0 || row >= g.n) continue;
+            if (isFinite(v) && v > -500) { g.vals[row * g.n + col] = v; got++; }
           }
           if (!got) throw new Error('no elevation values');
         }
@@ -2360,33 +2582,50 @@
             });
           });
       }
+      // Fills small gaps, finds the height range and switches the grid on.
+      function finishDem(g, p) {
+        var okc = 0; g.vals.forEach(function (v) { if (isFinite(v)) okc++; });
+        if (okc < g.vals.length * 0.5) throw new Error('too few elevation values returned');
+        g.valid = okc; g.nodata = g.vals.length - okc;
+        var gn = g.n, DR = [1, -1, 0, 0], DC = [0, 0, 1, -1];
+        for (var pass = 0; pass < gn && g.nodata; pass++) {                // fill gaps (water, no data) from their neighbours
+          var nv = g.vals.slice(), left = 0;
+          for (var rr = 0; rr < gn; rr++) for (var cc = 0; cc < gn; cc++) {
+            if (isFinite(g.vals[rr * gn + cc])) continue;
+            var sum = 0, cnt = 0;
+            for (var di = 0; di < 4; di++) { var r2 = rr + DR[di], c2 = cc + DC[di]; if (r2 >= 0 && r2 < gn && c2 >= 0 && c2 < gn) { var nb = g.vals[r2 * gn + c2]; if (isFinite(nb)) { sum += nb; cnt++; } } }
+            if (cnt) nv[rr * gn + cc] = sum / cnt; else left++;
+          }
+          g.vals = nv; if (!left) break;
+        }
+        g.min = Infinity; g.max = -Infinity; g.vals.forEach(function (v) { if (isFinite(v)) { if (v < g.min) g.min = v; if (v > g.max) g.max = v; } });
+        g.ready = true; demVer++; pm('terrain loaded');
+        if (altCorrAuto && altCorr == null) autoCorr(p, g);
+        demStatus = ''; updateTerrainInfo(); refresh();
+      }
       function demFor(p) {
         if (!p) return null;
         var k = demKey(p), g = demCache[k];
         if (g) return g.ready ? g : null;
-        var dLat = 2 * DEM_HALF / (DEM_N - 1) / (R * D2R), dLng = 2 * DEM_HALF / (DEM_N - 1) / (Math.cos(p.lat * D2R) * R * D2R);
-        g = demCache[k] = { ready: false, failed: false, lat0: p.lat - DEM_HALF / (R * D2R), lng0: p.lng - DEM_HALF / (Math.cos(p.lat * D2R) * R * D2R), dLat: dLat, dLng: dLng, vals: (function () { var a = new Array(DEM_N * DEM_N); for (var i = 0; i < a.length; i++) a[i] = NaN; return a; })() };
+        if (ownFor(p)) {
+          var gh = isGroundPose(p), ghalf = gh ? 120 : DEM_HALF, gn0 = gh ? 241 : 121;      // 1 m cells near a ground photo, 5 m cells around a drone
+          g = demCache[k] = { ready: false, failed: false, own: true, n: gn0, half: ghalf, vals: [],
+            lat0: p.lat - ghalf / (R * D2R), lng0: p.lng - ghalf / (Math.cos(p.lat * D2R) * R * D2R),
+            dLat: 2 * ghalf / (gn0 - 1) / (R * D2R), dLng: 2 * ghalf / (gn0 - 1) / (Math.cos(p.lat * D2R) * R * D2R) };
+          demStatus = 'Loading your lidar terrain for ' + (p.stop || 'this stop') + '...'; updateTerrainInfo();
+          fillFromTiles(g, groundCam.terrain).then(function () { finishDem(g, p); }).catch(function () {      // not covered: use the national data for this stop
+            ownMissing[String(p.stop || p.lat + ',' + p.lng)] = true; delete demCache[k]; demStatus = ''; updateTerrainInfo(); refresh();
+          });
+          return null;
+        }
+        var half = fineFor(p) ? 120 : DEM_HALF, n = fineFor(p) ? 121 : DEM_N;
+        var dLat = 2 * half / (n - 1) / (R * D2R), dLng = 2 * half / (n - 1) / (Math.cos(p.lat * D2R) * R * D2R);
+        g = demCache[k] = { ready: false, failed: false, n: n, half: half, lat0: p.lat - half / (R * D2R), lng0: p.lng - half / (Math.cos(p.lat * D2R) * R * D2R), dLat: dLat, dLng: dLng, vals: (function () { var a = new Array(n * n); for (var i = 0; i < a.length; i++) a[i] = NaN; return a; })() };
         demStatus = 'Loading terrain for ' + (p.stop || 'this stop') + '...'; updateTerrainInfo();
-        var rows = [], step = 16;                                          // 16 rows x 61 = 976 points per request
-        for (var r = 0; r < DEM_N; r += step) rows.push([r, Math.min(DEM_N, r + step)]);
+        var rows = [], step = Math.max(1, Math.floor(976 / g.n));           // about 976 points per request, as before
+        for (var r = 0; r < g.n; r += step) rows.push([r, Math.min(g.n, r + step)]);
         Promise.all(rows.map(function (rr) { return demFetchRows(g, rr[0], rr[1]); })).then(function () {
-          var okc = 0; g.vals.forEach(function (v) { if (isFinite(v)) okc++; });
-          if (okc < g.vals.length * 0.5) throw new Error('too few elevation values returned');
-          g.valid = okc; g.nodata = g.vals.length - okc;
-          for (var pass = 0; pass < DEM_N && g.nodata; pass++) {            // fill gaps (water, no data) from their neighbours
-            var nv = g.vals.slice(), left = 0;
-            for (var rr = 0; rr < DEM_N; rr++) for (var cc = 0; cc < DEM_N; cc++) {
-              if (isFinite(g.vals[rr * DEM_N + cc])) continue;
-              var sum = 0, cnt = 0;
-              [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { var r2 = rr + d[0], c2 = cc + d[1]; if (r2 >= 0 && r2 < DEM_N && c2 >= 0 && c2 < DEM_N && isFinite(g.vals[r2 * DEM_N + c2])) { sum += g.vals[r2 * DEM_N + c2]; cnt++; } });
-              if (cnt) nv[rr * DEM_N + cc] = sum / cnt; else left++;
-            }
-            g.vals = nv; if (!left) break;
-          }
-          g.min = Infinity; g.max = -Infinity; g.vals.forEach(function (v) { if (isFinite(v)) { if (v < g.min) g.min = v; if (v > g.max) g.max = v; } });
-          g.ready = true; demVer++;
-          if (altCorrAuto && altCorr == null) autoCorr(p, g);
-          demStatus = ''; updateTerrainInfo(); refresh();
+          finishDem(g, p);
         }).catch(function (err) {
           g.failed = true; demStatus = 'Terrain lookup failed (' + (err && err.message || 'network') + '). Using flat ground at the camera height instead.'; updateTerrainInfo(); refresh();
         });
@@ -2394,12 +2633,12 @@
       }
       function demZ(g, lat, lng, strict) {
         var fc = (lng - g.lng0) / g.dLng, fr = (lat - g.lat0) / g.dLat;
-        if (!(fc >= 0 && fr >= 0 && fc <= DEM_N - 1 && fr <= DEM_N - 1)) {
+        if (!(fc >= 0 && fr >= 0 && fc <= g.n - 1 && fr <= g.n - 1)) {
           if (strict) return null;                                          // the ray walk needs to know where the grid ends
-          fc = Math.max(0, Math.min(DEM_N - 1, fc)); fr = Math.max(0, Math.min(DEM_N - 1, fr));    // shape vertices use the nearest edge cell
+          fc = Math.max(0, Math.min(g.n - 1, fc)); fr = Math.max(0, Math.min(g.n - 1, fr));    // shape vertices use the nearest edge cell
         }
-        var c0 = Math.min(DEM_N - 2, Math.floor(fc)), r0 = Math.min(DEM_N - 2, Math.floor(fr)), tc = fc - c0, tr = fr - r0;
-        var a = g.vals[r0 * DEM_N + c0], b = g.vals[r0 * DEM_N + c0 + 1], c = g.vals[(r0 + 1) * DEM_N + c0], d = g.vals[(r0 + 1) * DEM_N + c0 + 1];
+        var c0 = Math.min(g.n - 2, Math.floor(fc)), r0 = Math.min(g.n - 2, Math.floor(fr)), tc = fc - c0, tr = fr - r0;
+        var a = g.vals[r0 * g.n + c0], b = g.vals[r0 * g.n + c0 + 1], c = g.vals[(r0 + 1) * g.n + c0], d = g.vals[(r0 + 1) * g.n + c0 + 1];
         if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return null;
         return (a * (1 - tc) + b * tc) * (1 - tr) + (c * (1 - tc) + d * tc) * tr;
       }
@@ -2409,14 +2648,14 @@
         altCorr = (zc + Number(p.rel_alt)) - p.alt;                       // camera height above DEM equals rel_alt at this stop
       }
       function terrainReady(p) {
-        return terrainOn && p && p.alt != null && isFinite(p.alt) && altCorr != null && demFor(p) != null;
+        return terrainOn && p && (groundOn(p) || (p.alt != null && isFinite(p.alt) && altCorr != null)) && demFor(p) != null;
       }
       var terrainInfoEl = null;
       function updateTerrainInfo() {
         if (!terrainInfoEl) return;
         var p = pending.L, g = p && demCache[demKey(p)];
         terrainInfoEl.textContent = !terrainOn ? 'Terrain is off: flat ground at the camera height.' :
-          demStatus || (g && g.ready ? ('Terrain loaded' + (altCorr != null ? ', altitude correction ' + (altCorr >= 0 ? '+' : '') + altCorr.toFixed(1) + ' m' + (altCorrAuto ? ' (automatic)' : (altCorr === 21 ? ' (typical for this area)' : '')) : ', no altitude correction yet (needs a drone stop with relative altitude)')) : 'Terrain not loaded for this stop yet.');
+          demStatus || (g && g.ready ? ('Terrain loaded' + (g.own ? ' (your lidar file)' : '') + (altCorr != null ? ', altitude correction ' + (altCorr >= 0 ? '+' : '') + altCorr.toFixed(1) + ' m' + (altCorrAuto ? ' (automatic)' : (altCorr === 21 ? ' (typical for this area)' : '')) : ', no altitude correction yet (needs a drone stop with relative altitude)')) : 'Terrain not loaded for this stop yet.');
       }
       // Height of the camera above the ground you are drawing on. Defaults to the photo's relative altitude (drone) or the
       // repo camera height (ground photo); set it by hand when the ground is lower or higher than the takeoff point.
@@ -2515,17 +2754,42 @@
       }
 
       function camHOf(pose, layer) {
+        if (groundOn(pose)) return groundCam.h + ((stopAdj[pose.stop]) || 0);
         if (pose && pose.rel_alt != null && isFinite(pose.rel_alt) && pose.rel_alt > 2) return Number(pose.rel_alt);
         return (layer && layer.camera_height != null) ? layer.camera_height : cameraHeight;
       }
-      function projectLayer(layer, pose) {
+      // The smallest box (lng and lat) around an item, worked out once and kept on the item.
+      function itemBox(it) {
+        var bb = it._bb;
+        if (bb) return bb;
+        var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (var i = 0; i < it.rings.length; i++) {
+          var rg = it.rings[i];
+          for (var j = 0; j < rg.length; j++) {
+            var q = rg[j];
+            if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0];
+            if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1];
+          }
+        }
+        return (it._bb = [x0, x1, y0, y1]);
+      }
+      // noCull: keep every item even when it is beyond the draw distance (used when zooming to one shape).
+      function projectLayer(layer, pose, noCull) {
         var kE = Math.cos(pose.lat * D2R) * R * D2R, kN = R * D2R;
+        var reach = noCull ? Infinity : effMaxD(layer, pose);
         var hd = pose.heading * D2R, ch = Math.cos(hd), sh = Math.sin(hd);
         var useZ = useElev && pose.alt != null && isFinite(pose.alt);
         var zoff = layer.z_offset || 0;
         var camH = camHOf(pose, layer);
-        var dem = terrainReady(pose) ? demFor(pose) : null, camZ = dem ? pose.alt + corrFor(pose) : 0;
+        var dem = terrainReady(pose) ? demFor(pose) : null, camZ = dem ? camZOf(pose, dem) : 0;
         return layer.items.map(function (it) {
+          // An item whose box is farther away than the draw distance can never be drawn, so skip the per vertex work.
+          // On a big parcel layer this is almost every item, and it is what made each new stop pause.
+          if (reach < 1e8 && it.rings.length) {
+            var bb = itemBox(it);
+            var dx = Math.max(bb[0] - pose.lng, 0, pose.lng - bb[1]) * kE, dy = Math.max(bb[2] - pose.lat, 0, pose.lat - bb[3]) * kN;
+            if (Math.sqrt(dx * dx + dy * dy) > reach + 1) return { kind: it.kind, props: it.props, rings: [], minD: Infinity };
+          }
           var minD = Infinity;
           var rings = it.rings.map(function (ring) {
             return ring.map(function (p) {
@@ -2538,7 +2802,10 @@
               return { x: x, y: up, z: z, d: d };
             });
           });
-          return { kind: it.kind, props: it.props, rings: rings, minD: minD };
+          var res = { kind: it.kind, props: it.props, rings: rings, minD: minD };
+          var RM = effMaxD(layer, pose);
+          if (RM < 1e8 && it.kind !== 'point') clipItemToRadius(res, RM);
+          return res;
         });
       }
 
@@ -2589,7 +2856,7 @@
         var vp = view.parameters();
         // Marzipano pitch is positive DOWN, so up = -sin(pitch).
         var f = [Math.sin(vp.yaw) * Math.cos(vp.pitch), -Math.sin(vp.pitch), Math.cos(vp.yaw) * Math.cos(vp.pitch)];
-        var key = pose.lat + '|' + pose.lng + '|' + pose.alt + '|' + pose.rel_alt + '|' + pose.heading + '|' + useElev + '|' + terrainOn + '|' + corrFor(pose) + '|' + demVer;
+        var key = pose.lat + '|' + pose.lng + '|' + pose.alt + '|' + pose.rel_alt + '|' + pose.heading + '|' + useElev + '|' + terrainOn + '|' + corrFor(pose) + '|' + demVer + '|' + groundOn(pose) + '|' + groundCam.h + '|' + groundCam.max + '|' + (groundCam.fine ? 1 : 0) + (groundCam.own ? 'o' : '') + '|' + (stopAdj[pose.stop] || 0);
         var tmp = {};
 
         function dotf(u) { return u.x * f[0] + u.y * f[1] + u.z * f[2]; }
@@ -2659,8 +2926,9 @@
           if (layer.stops && layer.stops.length && layer.stops.indexOf(pose.stop) < 0) return;
           labelsOn = layer.labels !== false;
           var pr = layer.proj[side];
-          if (!pr || pr.key !== key) pr = layer.proj[side] = { key: key, items: projectLayer(layer, pose) };
-          var maxD = layer.max_dist != null ? layer.max_dist : 300;
+          var lkey = key + '|' + effMaxD(layer, pose);
+          if (!pr || pr.key !== lkey) { pm('overlay recalculated'); pr = layer.proj[side] = { key: lkey, items: projectLayer(layer, pose) }; }
+          var maxD = effMaxD(layer, pose);
           var color = layer.color || '#ffcc00', fillA = layer.fill != null ? layer.fill : 0.25;
           var width = layer.width || 3, pr_ = layer.point_radius || 6;
           ctx.globalAlpha = globalOpacity;
@@ -2705,16 +2973,21 @@
                 ctx.fillStyle = '#ffffff'; ctx.fillText(String(label), p[0] + (pr_ + 5) * LS, p[1]);
               }
             } else if (it.kind === 'line') {
-              var us = it.rings[0].filter(function (q) { return q.d > 0.05; }).map(unit);
+              var us = null;
               ctx.beginPath();
-              clipLine(us).forEach(function (run) { pathOf(run, false); });
+              it.rings.forEach(function (rg) {
+                var u1 = rg.filter(function (q) { return q.d > 0.05; }).map(unit);
+                if (!us) us = u1;
+                clipLine(u1).forEach(function (run) { pathOf(run, false); });
+              });
+              if (!us) us = [];
               if (probe) { ctx.lineWidth = Math.max(lw, 12) * probe.dpr; if (ctx.isPointInStroke(probe.px, probe.py)) probe.hit = { it: it, layer: layer }; return; }
               if (sel) { ctx.lineWidth = (lw + 5) * LS; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.lineWidth = lw * LS; ctx.strokeStyle = stroke; }
               ctx.stroke();
               if (!probe) drawTag(it, us);
             } else {
               ctx.beginPath();
-              it.rings.forEach(function (ring) {
+              (it.fillRings || it.rings).forEach(function (ring) {
                 var us2 = ring.filter(function (q) { return q.d > 0.05; }).map(unit);
                 if (us2.length < 3) return;
                 var cl = clipRing(us2);
@@ -2727,6 +3000,10 @@
                 return;
               }
               if (fa > 0) ctx.fill('evenodd');
+              if (it.strokeRuns) {
+                ctx.beginPath();
+                it.strokeRuns.forEach(function (run) { var u2 = run.filter(function (q) { return q.d > 0.05; }).map(unit); if (u2.length >= 2) clipLine(u2).forEach(function (r2) { pathOf(r2, false); }); });
+              }
               if (sel) { ctx.lineWidth = (lw + 5) * LS; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.lineWidth = lw * LS; ctx.strokeStyle = stroke; }
               ctx.stroke();
               if (!probe) drawTag(it, it.rings[0].filter(function (q) { return q.d > 0.05; }).map(unit));
@@ -2866,7 +3143,7 @@
       }
       // Walks a ray from the camera (unit direction: east rx, north rn, up dy) down to the DEM surface.
       function rayToTerrain(p, dem, rx, rn, dy) {
-        var kE0 = Math.cos(p.lat * D2R) * R * D2R, kN0 = R * D2R, camZ0 = p.alt + corrFor(p);
+        var kE0 = Math.cos(p.lat * D2R) * R * D2R, kN0 = R * D2R, camZ0 = camZOf(p, dem);
         function hAt(t) { var gz0 = demZ(dem, p.lat + rn * t / kN0, p.lng + rx * t / kE0, true); return gz0 == null ? null : (camZ0 + dy * t) - gz0; }
         var tPrev = 0, tHit = null;
         for (var tt = 2; tt <= 700; tt += 2) {
@@ -2906,7 +3183,7 @@
         if (!c) return null;
         var dx = Math.sin(c.yaw) * Math.cos(c.pitch), dy = -Math.sin(c.pitch), dz = Math.cos(c.yaw) * Math.cos(c.pitch);
         var demEarly = terrainReady(s.pose) ? demFor(s.pose) : null;
-        if (!demEarly && terrainOn && s.pose.alt != null && altCorr != null && demCache[demKey(s.pose)] && !demCache[demKey(s.pose)].failed) return { err: 'Terrain is still loading for this stop. Try again in a moment.' };
+        if (!demEarly && terrainOn && (groundOn(s.pose) || (s.pose.alt != null && altCorr != null)) && demCache[demKey(s.pose)] && !demCache[demKey(s.pose)].failed) return { err: 'Terrain is still loading for this stop. Try again in a moment.' };
         if (!demEarly && dy > -0.01) return { err: 'Click below the horizon: the ray has to reach the ground. (clicked pitch ' + (c.pitch * 180 / Math.PI).toFixed(1) + ' deg)' };
         var p = s.pose;
         var dem = terrainReady(p) ? demFor(p) : null;
@@ -3086,7 +3363,7 @@
         if (!pts.length) { say('There are no shapes to audit.', true); return; }
         var ce = 0, cn = 0; pts.forEach(function (q) { ce += (q[0] - p.lng) * kE; cn += (q[1] - p.lat) * kN; }); ce /= pts.length; cn /= pts.length;
         var dem = terrainReady(p) ? demFor(p) : null, gz = dem ? demZ(dem, p.lat + cn / kN, p.lng + ce / kE) : null;
-        var camZ = dem ? p.alt + corrFor(p) : null, up = gz != null ? gz - camZ : -camHOf(p, null);
+        var camZ = dem ? camZOf(p, dem) : null, up = gz != null ? gz - camZ : -camHOf(p, null);
         var hor = Math.sqrt(ce * ce + cn * cn);
         var predBear = (Math.atan2(ce, cn) / D2R + 360) % 360, predDep = Math.atan2(-up, hor) / D2R;
         var clkBear = ((c.yaw + p.heading * D2R) / D2R % 360 + 360) % 360, clkDep = c.pitch / D2R;
@@ -3111,7 +3388,7 @@
         var s = sides.L; if (!s || !s.pose || !drawn[i]) return;
         ensureDrawLayer();
         var tmpLayer = { items: parseGeoJson({ type: 'FeatureCollection', features: [drawn[i]] }), z_offset: 0 };
-        var it = projectLayer(tmpLayer, s.pose)[0]; if (!it) return;
+        var it = projectLayer(tmpLayer, s.pose, true)[0]; if (!it) return;
         var ax = 0, ay = 0, az = 0;
         it.rings[0].forEach(function (q) { var u = unit(q); ax += u.x; ay += u.y; az += u.z; });
         var u = unit({ x: ax, y: ay, z: az }), v = s.viewer.view();
@@ -3119,6 +3396,7 @@
       }
       var featOpen = [], groupOpen = {}, groupStyle = {}, focusLast = false;
       function renderList() {
+        updateSaveBar();
         if (!listEl) return;
         listEl.innerHTML = '';
         if (!drawn.length) { var e = document.createElement('div'); e.className = 'ov-empty'; e.textContent = 'Nothing drawn yet. Pick a tool above, then click the photo.'; listEl.appendChild(e); return; }
@@ -3335,11 +3613,23 @@
         layers.forEach(function (l) { if (l.map_link && reg[l.map_link]) { var on = !!reg[l.map_link]._map; if (l.visible !== on) { l.visible = on; changed = true; } } });
         if (changed) { refresh(); buildPanel(); }
       }
-      var pickStops = [], layerTypeOpen = {};
+      var pickStops = [], layerTypeOpen = {}, layerSetOpen = {};
       function layerType(l) {
         var k = {}; (l.items || []).forEach(function (it) { var t = it.kind === 'point' ? (it.props && it.props.text ? 'text' : 'point') : it.kind; k[t] = 1; });
         var ks = Object.keys(k); if (ks.length !== 1) return 'Mixed';
         return ks[0] === 'poly' ? 'Polygons' : ks[0] === 'line' ? 'Lines' : ks[0] === 'text' ? 'Text' : 'Points';
+      }
+      function deleteLayer(layer) {
+        if (!layer || !layer.url) return;
+        if (!window.confirm('Delete the layer "' + (layer.label || layer.url) + '" from this tour?\n\nIts file is removed from the repo folder. Publish the repo to remove it from the live tour. (GitHub Desktop can restore the file until you commit.)')) return;
+        fetch('/__delete_pano_overlay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: layer.url }) })
+          .then(function (r) { if (!r.ok) throw new Error('server said ' + r.status); })
+          .then(function () {
+            var i = layers.indexOf(layer); if (i >= 0) layers.splice(i, 1);
+            if (editing && editing.url === layer.url) { drawn = []; cur = []; kindCount = {}; editing = null; selectedProps = null; hidePopup(); rebuildDrawn(); }
+            refresh(); buildPanel(); say('Deleted "' + (layer.label || layer.url) + '". Publish the repo to remove it from the live tour.');
+          })
+          .catch(function (e) { say('Delete failed: ' + e.message); });
       }
       function persistLayer(layer, fields) {
         try { fetch('/__set_pano_overlay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ url: layer.url }, fields)) }); } catch (e) { /* preview only */ }
@@ -3350,7 +3640,7 @@
           return p ? stopIconSvg(p, 13, 'stop type') : '';
         } catch (e) { return ''; }
       }
-      var openSec = { layers: true, draw: true, shapes: true, adv: false, save: true };
+      var openSec = { layers: true, draw: true, shapes: true, adv: false, save: true, tour: false };
       function openSecDefault() { if (openSec.adv === undefined) openSec.adv = false; }
       try { var _o = JSON.parse(localStorage.getItem('panoOverlaySections') || 'null'); if (_o) Object.assign(openSec, _o); } catch (e) { /* storage unavailable */ }
       function section(key, title, hostEl) {
@@ -3364,7 +3654,15 @@
         items.forEach(function (m) { var b = document.createElement('button'); b.type = 'button'; b.textContent = m[0]; if (m[2]) b.className = 'on'; b.addEventListener('click', m[1]); row.appendChild(b); });
         parent.appendChild(row); return row;
       }
-      function buildDrawSections(host) {
+      var saveBtnEl = null, saveBarEl = null;
+      function updateSaveBar() {
+        if (!saveBtnEl || !saveBarEl) return;
+        var n = drawn.length;
+        saveBarEl.style.display = (n || editing) ? '' : 'none';
+        saveBtnEl.textContent = (editing ? 'Save changes to "' + editing.label + '"' : 'Save to tour') + (n ? ' (' + n + ' shape' + (n === 1 ? '' : 's') + ')' : '');
+        saveBtnEl.disabled = !n; saveBtnEl.style.opacity = n ? '' : '0.5'; saveBtnEl.style.cursor = n ? '' : 'default';
+      }
+      function buildDrawSections(host, barHost) {
         function card(title) { var c = document.createElement('div'); c.className = 'ov-card'; var h = document.createElement('h4'); h.textContent = title; c.appendChild(h); host.appendChild(c); return c; }
         // 1. Draw
         var dc = card('1. Draw');
@@ -3390,7 +3688,7 @@
         statusEl = document.createElement('div'); statusEl.className = 'ov-help'; statusEl.style.color = '#9fe'; statusEl.textContent = '';
         dc.appendChild(statusEl);
         // Add from a map layer (the same list as the minimap Map Layers button)
-        var ac = card('Add from a map layer');
+        var ac = card('Or add from a map layer');
         var mapOv = [];
         var sel = document.createElement('select'); sel.style.cssText = 'width:100%;background:#0e1b33;color:#fff;border:1px solid #019fc4;border-radius:3px;padding:5px;';
         function fillSel() {
@@ -3471,17 +3769,55 @@
           if (saveScopeVal === 'pick') drawPick();
           var bar = document.createElement('div'); bar.className = 'ov-savebar';
           var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'ov-save';
-          var nShapes = drawn.length;
-          sb.textContent = (editing ? 'Save changes to "' + editing.label + '"' : 'Save to tour') + (nShapes ? ' (' + nShapes + ' shape' + (nShapes === 1 ? '' : 's') + ')' : '');
-          if (!nShapes) { sb.disabled = true; sb.style.opacity = '0.5'; sb.style.cursor = 'default'; }
           sb.addEventListener('click', function () { saveToTour(nb, sc.value); });
-          bar.appendChild(sb); host.appendChild(bar);
+          bar.appendChild(sb); (barHost || host).appendChild(bar);
+          saveBtnEl = sb; saveBarEl = bar; updateSaveBar();
         }
       }
-      // Saved layers, file tools and settings, below the drawing steps
-      function buildLowerSections(host, here, withEdit, layersOnly) {
+      // Tour wide camera and distance settings, saved into pano_overlays.json with an explicit Save button
+      function buildTourSettings(host) {
+        if (!onLocalPreviewHost) return;
+        var d = document.createElement('details'); d.className = 'ov-sec'; d.open = !!openSec.tour;
+        d.addEventListener('toggle', function () { openSec.tour = d.open; try { localStorage.setItem('panoOverlaySections', JSON.stringify(openSec)); } catch (e) { /* ok */ } });
+        var sm = document.createElement('summary'); sm.textContent = 'Tour settings: camera height and distance'; d.appendChild(sm);
+        var status = document.createElement('div'); status.className = 'ov-meas';
+        function dirty() { status.style.color = '#ffd37a'; status.textContent = 'Changed. Press Save tour settings to keep it for this tour.'; }
+        var gr = document.createElement('label'); gr.className = 'ov-row';
+        var gcb = document.createElement('input'); gcb.type = 'checkbox'; gcb.checked = groundCam.on;
+        var gtx = document.createElement('span'); gtx.textContent = 'Ground camera: ignore photo altitude, put the camera this high above the terrain'; gr.appendChild(gcb); gr.appendChild(gtx); d.appendChild(gr);
+        var gf = document.createElement('label'); gf.className = 'ov-field'; gf.textContent = 'Camera height above ground (m)';
+        var gi = document.createElement('input'); gi.type = 'number'; gi.step = '0.1'; gi.min = '0.5'; gi.value = String(groundCam.h);
+        gi.addEventListener('keydown', function (e) { e.stopPropagation(); }); gf.appendChild(gi); d.appendChild(gf);
+        var gf2 = document.createElement('label'); gf2.className = 'ov-field'; gf2.textContent = 'Default distance layers are drawn out to on ground photos (m). 0 = no limit. A single layer can use its own distance in the layer list.';
+        var gm = document.createElement('input'); gm.type = 'number'; gm.step = '10'; gm.min = '0'; gm.value = String(groundCam.max);
+        gm.addEventListener('keydown', function (e) { e.stopPropagation(); }); gf2.appendChild(gm); d.appendChild(gf2);
+        var orw = document.createElement('label'); orw.className = 'ov-row';
+        var ocb = document.createElement('input'); ocb.type = 'checkbox'; ocb.checked = groundCam.own;
+        var otx = document.createElement('span'); otx.textContent = groundCam.terrain ? 'Use my lidar terrain (' + (groundCam.terrain.label || 'library') + ') for ground, drone and overview stops. Stops it does not cover keep the national data.' : 'No lidar terrain chosen for this tour. In the publisher open Rasters, add the elevation file with Elevation ticked, then press Use as Tour Terrain.'; if (!groundCam.terrain) ocb.disabled = true; orw.appendChild(ocb); orw.appendChild(otx); d.appendChild(orw);
+        var fr = document.createElement('label'); fr.className = 'ov-row';
+        var fcb = document.createElement('input'); fcb.type = 'checkbox'; fcb.checked = groundCam.fine;
+        var ftx = document.createElement('span'); ftx.textContent = 'Fine terrain on ground photos (2 m grid within 120 m of the camera instead of 10 m). Sharper near the camera and along banks, loads more elevation data.'; fr.appendChild(fcb); fr.appendChild(ftx); d.appendChild(fr);
+        var note = document.createElement('div'); note.className = 'ov-meas'; note.textContent = 'Height and the ground camera tick are for ground photos with an unreliable GPS height. Drone photos are not affected by any of these.'; d.appendChild(note);
+        function apply() {
+          var v = parseFloat(gi.value); if (isFinite(v) && v > 0.3 && v < 20) groundCam.h = v;
+          var mv = parseFloat(gm.value); if (isFinite(mv) && mv >= 0 && mv <= 5000) groundCam.max = mv;
+          groundCam.on = gcb.checked; groundCam.fine = fcb.checked; groundCam.own = ocb.checked; refresh(); dirty();
+        }
+        gcb.addEventListener('change', apply); fcb.addEventListener('change', apply); ocb.addEventListener('change', apply); gi.addEventListener('input', apply); gm.addEventListener('input', apply);
+        var sv = document.createElement('button'); sv.type = 'button'; sv.textContent = 'Save tour settings'; sv.className = 'ov-save'; sv.style.marginTop = '8px';
+        sv.addEventListener('click', function () {
+          status.style.color = '#cfe'; status.textContent = 'Saving...';
+          fetch('/__set_pano_settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ground_camera: { on: groundCam.on, h: groundCam.h, max: groundCam.max, fine: groundCam.fine, own: groundCam.own && !!groundCam.terrain } }) })
+            .then(function (r) { if (!r.ok) throw new Error('server said ' + r.status); status.style.color = '#7dffa0'; status.textContent = 'Saved to this tour. Publish the repo to share it.'; })
+            .catch(function (e) { status.style.color = '#ffb3b3'; status.textContent = 'Save failed: ' + e.message; });
+        });
+        d.appendChild(sv); d.appendChild(status);
+        host.appendChild(d);
+      }
+      // Saved layers, file tools and settings, below the drawing steps. part: 'layers' or 'more' builds only that half.
+      function buildLowerSections(host, here, withEdit, layersOnly, part) {
         var have = layers.filter(function (l) { return ((l.items && l.items.length) || l._drawn) && (!l._drawn && (withEdit ? true : here(l))); });
-        if (have.length) {
+        if (have.length && part !== 'more') {
           var lc = document.createElement('div'); lc.className = 'ov-card';
           var h = document.createElement('h4'); h.textContent = withEdit ? 'All saved layers in this tour' : 'Layers on this photo'; lc.appendChild(h);
           function addRow(layer, into) {
@@ -3498,8 +3834,14 @@
               eb.title = 'Move this layer\'s shapes into the list above so you can change them';
               eb.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); editLayer(layer); });
               row.appendChild(eb);
+              var db = document.createElement('button'); db.type = 'button'; db.textContent = 'Delete'; db.className = 'ov-editbtn';
+              db.style.cssText = 'margin-left:4px;background:#8a1f2b;border-color:#c0475a;';
+              db.title = 'Remove this layer from the tour';
+              db.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); deleteLayer(layer); });
+              row.appendChild(db);
             }
-            into.appendChild(row); if (stopsLine) into.appendChild(stopsLine);
+            var fold = withEdit && onLocalPreviewHost && !layer._drawn;
+            into.appendChild(row); if (stopsLine && !fold) into.appendChild(stopsLine);
             var ol = document.createElement('div'); ol.className = 'ov-meas'; ol.style.cssText = 'margin-left:44px;display:flex;gap:12px;flex-wrap:wrap;';
             function opt(txt, checked, fn, tip) { var l = document.createElement('label'); l.style.cssText = 'cursor:pointer;display:flex;align-items:center;gap:4px;'; l.title = tip || ''; var c = document.createElement('input'); c.type = 'checkbox'; c.checked = checked; c.addEventListener('change', function () { fn(c.checked); }); var t = document.createElement('span'); t.textContent = txt; l.appendChild(c); l.appendChild(t); ol.appendChild(l); }
             var persist = withEdit && onLocalPreviewHost && !layer._drawn;
@@ -3516,7 +3858,29 @@
               lk.title = 'Link this layer to a minimap layer so one checkbox controls both';
               lk.appendChild(lt); lk.appendChild(ls); ol.appendChild(lk);
             }
-            into.appendChild(ol);
+            if (persist) {
+              var df = document.createElement('label'); df.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;';
+              df.title = 'How far from a ground photo this layer is drawn. Blank uses the tour default. 0 means no ground limit for this layer.';
+              var dt = document.createElement('span'); dt.textContent = 'Draw out to';
+              var di = document.createElement('input'); di.type = 'number'; di.min = '0'; di.step = '10'; di.style.cssText = 'width:62px;background:#0e1b33;color:#fff;border:1px solid #019fc4;border-radius:3px;padding:2px 4px;font-size:11px;';
+              di.placeholder = groundCam.max > 0 ? String(groundCam.max) : 'none'; di.value = layer.ground_max != null ? String(layer.ground_max) : '';
+              var du = document.createElement('span'); du.textContent = 'm on ground photos'; var dsv = document.createElement('span'); dsv.style.color = '#7dffa0';
+              di.addEventListener('keydown', function (e) { e.stopPropagation(); });
+              di.addEventListener('change', function () {
+                var t = di.value.trim(), num = parseFloat(t);
+                if (t === '') { delete layer.ground_max; persistLayer(layer, { ground_max: null }); }
+                else if (isFinite(num) && num >= 0) { layer.ground_max = num; persistLayer(layer, { ground_max: num }); }
+                else return;
+                refresh(); dsv.textContent = 'Saved'; setTimeout(function () { dsv.textContent = ''; }, 1500);
+              });
+              df.appendChild(dt); df.appendChild(di); df.appendChild(du); df.appendChild(dsv); ol.appendChild(df);
+            }
+            if (fold) {
+              var fd = document.createElement('details'); fd.className = 'ov-lset'; fd.open = !!layerSetOpen[layer.url];
+              fd.addEventListener('toggle', function () { layerSetOpen[layer.url] = fd.open; });
+              var fsm = document.createElement('summary'); fsm.textContent = 'Settings (' + (stopsLine ? stopsLine.textContent : '') + ')'; fd.appendChild(fsm);
+              ol.style.marginLeft = '0'; ol.style.marginTop = '4px'; fd.appendChild(ol); into.appendChild(fd);
+            } else into.appendChild(ol);
           }
           var TYPES = ['Polygons', 'Lines', 'Points', 'Text', 'Mixed'], byType = {};
           have.forEach(function (l) { var t = layerType(l); (byType[t] = byType[t] || []).push(l); });
@@ -3535,7 +3899,15 @@
           orow.appendChild(sl); lc.appendChild(orow);
           host.appendChild(lc);
         }
-        if (layersOnly) return;
+        if (!have.length && part !== 'more') {
+          var ec = document.createElement('div'); ec.className = 'ov-card';
+          var eh = document.createElement('h4'); eh.textContent = withEdit ? 'Saved layers in this tour' : 'Layers on this photo'; ec.appendChild(eh);
+          var em = document.createElement('div'); em.className = 'ov-empty';
+          em.textContent = withEdit ? 'No overlays saved in this tour yet. Draw shapes below, or add features from a minimap layer, then press Save to tour.'
+            : (layers.length ? 'None of the saved layers apply to this photo.' : 'No overlays in this tour.');
+          ec.appendChild(em); host.appendChild(ec);
+        }
+        if (layersOnly || part === 'layers') return;
         var more = document.createElement('details'); more.className = 'ov-more'; more.open = !!openSec.more;
         more.addEventListener('toggle', function () { openSec.more = more.open; try { localStorage.setItem('panoOverlaySections', JSON.stringify(openSec)); } catch (e) { /* ok */ } });
         var sm = document.createElement('summary'); sm.textContent = 'More: files and settings'; more.appendChild(sm);
@@ -3552,13 +3924,14 @@
         var mcb2 = document.createElement('input'); mcb2.type = 'checkbox'; mcb2.checked = mapShow;
         mcb2.addEventListener('change', function () { mapShow = mcb2.checked; syncMiniMap(); });
         var mtx2 = document.createElement('span'); mtx2.textContent = 'Show shapes on the minimap'; mr.appendChild(mcb2); mr.appendChild(mtx2); more.appendChild(mr);
-        var cf = document.createElement('label'); cf.className = 'ov-field'; cf.textContent = 'Height adjustment for this stop (m). Use if shapes sit too near or too far.';
+        var gOn = groundOn(pending.L);
+        var cf = document.createElement('label'); cf.className = 'ov-field'; cf.textContent = gOn ? 'Camera height above ground for this stop (m). Use if shapes sit too near or too far.' : 'Height adjustment for this stop (m). Use if shapes sit too near or too far.';
         var ci = document.createElement('input'); ci.type = 'number'; ci.step = '0.5';
-        ci.value = pending.L ? (Math.round(corrFor(pending.L) * 10) / 10) : '';
+        ci.value = pending.L ? (gOn ? Math.round((groundCam.h + (stopAdj[pending.L.stop] || 0)) * 10) / 10 : (Math.round(corrFor(pending.L) * 10) / 10)) : '';
         ci.addEventListener('keydown', function (e) { e.stopPropagation(); });
-        ci.addEventListener('input', function () { var v = parseFloat(ci.value); var p = pending.L; if (!p) return; if (isFinite(v)) { var d = v - altCorr; if (Math.abs(d) < 1e-9) delete stopAdj[p.stop]; else stopAdj[p.stop] = d; saveTerrain(); refresh(); } });
+        ci.addEventListener('input', function () { var v = parseFloat(ci.value); var p = pending.L; if (!p) return; if (isFinite(v)) { var d = v - (gOn ? groundCam.h : altCorr); if (Math.abs(d) < 1e-9) delete stopAdj[p.stop]; else stopAdj[p.stop] = d; saveTerrain(); refresh(); } });
         cf.appendChild(ci); more.appendChild(cf);
-        btnRow([['Reset this stop to ' + altCorr + ' m', function () { if (pending.L) { delete stopAdj[pending.L.stop]; saveTerrain(); buildPanel(); refresh(); } }]], more);
+        btnRow([['Reset this stop to ' + (gOn ? groundCam.h : altCorr) + ' m', function () { if (pending.L) { delete stopAdj[pending.L.stop]; saveTerrain(); buildPanel(); refresh(); } }]], more);
         host.appendChild(more);
       }
 
@@ -3598,6 +3971,14 @@
         }).then(function (cfg) {
           var list = Array.isArray(cfg) ? cfg : (cfg.overlays || []);
           if (!Array.isArray(cfg) && cfg.camera_height != null) cameraHeight = Number(cfg.camera_height) || 1.7;
+          if (!Array.isArray(cfg) && cfg.ground_camera && typeof cfg.ground_camera === 'object') {
+            groundCam.on = cfg.ground_camera.on === true;
+            var gh = Number(cfg.ground_camera.h); if (isFinite(gh) && gh > 0.3 && gh < 20) groundCam.h = gh;
+            var gm = Number(cfg.ground_camera.max); if (cfg.ground_camera.max != null && isFinite(gm) && gm >= 0 && gm <= 5000) groundCam.max = gm;
+            groundCam.fine = cfg.ground_camera.fine === true;
+            groundCam.own = cfg.ground_camera.own === true;
+            groundCam.terrain = cfg.ground_camera.terrain && cfg.ground_camera.terrain.url ? cfg.ground_camera.terrain : null;
+          }
           return Promise.all(list.map(addLayer));
         }).catch(function () { /* this repo has no photo overlays */ });
       }
@@ -3627,11 +4008,19 @@
           panel.id = 'overlay-panel';
           document.body.appendChild(panel);
           placePanel();
-          btn.addEventListener('click', function (e) { e.stopPropagation(); panel.classList.toggle('open'); btn.classList.toggle('active', panel.classList.contains('open')); });
+          btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            try {
+              if (onLocalPreviewHost && document.getElementById('overlay-edit-host') && typeof window.toggleEditTab === 'function' && window.toggleEditTab('overlay-group')) {
+                panel.classList.remove('open'); btn.classList.remove('active'); return;
+              }
+            } catch (x) { /* fall back to the floating list */ }
+            panel.classList.toggle('open'); btn.classList.toggle('active', panel.classList.contains('open'));
+          });
           panel.addEventListener('click', function (e) { e.stopPropagation(); });
           /* panel stays open until you press X or the Overlays button */
         }
-        btn.style.display = 'inline-block';
+        btn.style.display = (onLocalPreviewHost || layers.length) ? 'inline-block' : 'none';
         panel.innerHTML = '';
         // Header: drag to move, X to close
         var head = document.createElement('div'); head.className = 'ov-head';
@@ -3662,8 +4051,14 @@
         if (editHost) {
           var esc = document.getElementById('edit-scroll'), st0 = esc ? esc.scrollTop : 0;
           editHost.innerHTML = '';
-          buildDrawSections(editHost);
-          buildLowerSections(editHost, here, true, false);
+          buildLowerSections(editHost, here, true, false, 'layers');
+          var dsec = document.createElement('details'); dsec.className = 'ov-sec'; dsec.open = !!openSec.draw;
+          dsec.addEventListener('toggle', function () { openSec.draw = dsec.open; try { localStorage.setItem('panoOverlaySections', JSON.stringify(openSec)); } catch (e) { /* ok */ } });
+          var dsum = document.createElement('summary'); dsum.textContent = 'Draw and save shapes'; dsec.appendChild(dsum);
+          editHost.appendChild(dsec);
+          buildDrawSections(dsec, editHost);
+          buildTourSettings(editHost);
+          buildLowerSections(editHost, here, true, false, 'more');
           var og = document.getElementById('overlay-group'); if (og && og.style.display !== '') og.style.display = '';
           if (esc) esc.scrollTop = st0;
           buildLowerSections(body, here, false, true);
@@ -4178,7 +4573,7 @@
         coords: mapIco('<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>',
                        '<b>Coordinates:</b> Right click the map to see a spot\'s coordinates and copy them. Or type a lat, lng to go there.'),
         expand: mapIco('<svg class="fill" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
-                       '<b>Bigger:</b> Fill the window with the map. Click again, or press Esc, to shrink it.'),
+                       '<b>Enlarge:</b> Fill the window with the map. Click again, or press Esc, to shrink it.'),
         grip: mapIco('<svg viewBox="0 0 24 24"><path d="M4 20 20 4M4 14 14 4M10 20 20 10"/></svg>',
                      '<b>Grip:</b> Drag the top left corner to resize the small view. The 360 view has the same grip while swapped.'),
         swap: mapIco('<svg class="fill" viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-1.4L22 8l-5.6 5.4L15 12l3-3H7zM17 17H6l3 3-1.4 1.4L2 16l5.6-5.4L9 12l-3 3h11z"/></svg>',
@@ -4491,6 +4886,14 @@
           d.addEventListener('click', function () { goTo(i, true); });
           dotsEl.appendChild(d);
         });
+        // Size the card to the tallest step once, so it does not change height (or move the buttons) from step to step.
+        var panelEl = document.getElementById('info-panel');
+        panelEl.style.height = '';
+        overlay.style.visibility = 'hidden'; overlay.classList.add('visible');
+        var tallest = 0;
+        for (var si = 0; si < steps.length; si++) { idx = si; renderStep(false); tallest = Math.max(tallest, panelEl.offsetHeight); }
+        overlay.classList.remove('visible'); overlay.style.visibility = '';
+        if (tallest > 0) panelEl.style.height = tallest + 'px';
         idx = 0;
         renderStep(false);
         overlay.classList.add('visible');
@@ -5181,8 +5584,11 @@
       if (overlay) overlay.classList.remove('hidden');
       var img = new Image();
       var finish = function () {
+        var t0 = performance.now();
         if (overlay) overlay.classList.add('hidden');
         onDone();
+        var dt = performance.now() - t0;
+        if (dt > 15) perfMark('photo load handler ' + Math.round(dt) + ' ms');
       };
       img.onload = finish;
       img.onerror = finish; // don't leave the spinner stuck forever on a real failure either

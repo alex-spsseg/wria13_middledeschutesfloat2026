@@ -10,7 +10,28 @@
   "label_1": "IMG_20260428_125940_00_877 (2026/04/28)",
   "label_2": "",
   "autorotate": false,
-  "hotspots_1": [],
+  "hotspots_1": [
+    {
+      "yaw": 1.4846848140019169,
+      "pitch": 0,
+      "title": "Upstream \u00b7 Day 1 - Stop 106 \u00b7 137 ft",
+      "text": "",
+      "link": "",
+      "category": "link",
+      "pin_style": "label_hover",
+      "target": "img_20260428_125913_00_876"
+    },
+    {
+      "yaw": 5.078091684951513,
+      "pitch": 0,
+      "title": "Downstream \u00b7 Day 1 - Stop 108 \u00b7 89 ft",
+      "text": "",
+      "link": "",
+      "category": "link",
+      "pin_style": "label_hover",
+      "target": "img_20260428_130013_00_878"
+    }
+  ],
   "hotspots_2": [],
   "levels_1": [],
   "levels_2": [],

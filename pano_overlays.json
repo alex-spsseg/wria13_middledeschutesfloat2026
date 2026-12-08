@@ -1,0 +1,10 @@
+{
+  "camera_height": 1.7,
+  "overlays": [],
+  "ground_camera": {
+    "on": true,
+    "h": 4.2,
+    "max": 100.0,
+    "fine": true
+  }
+}

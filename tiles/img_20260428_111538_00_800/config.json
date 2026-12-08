@@ -14,12 +14,22 @@
     {
       "yaw": 1.9975047183247445,
       "pitch": 0,
-      "title": "Upstream \u00b7 Stop 31",
+      "title": "Upstream \u00b7 Day 1 - Stop 31 \u00b7 68 ft",
       "text": "",
       "link": "",
       "category": "link",
       "pin_style": "label_hover",
       "target": "img_20260428_111505_00_799"
+    },
+    {
+      "yaw": 3.8601903199947114,
+      "pitch": 0,
+      "title": "Downstream \u00b7 Day 1 - Stop 33 \u00b7 167 ft",
+      "text": "",
+      "link": "",
+      "category": "link",
+      "pin_style": "label_hover",
+      "target": "img_20260428_111749_00_801"
     }
   ],
   "hotspots_2": [],
