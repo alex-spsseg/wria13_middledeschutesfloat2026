@@ -12,7 +12,7 @@
   "autorotate": false,
   "hotspots_1": [
     {
-      "yaw": 3.141592653589793,
+      "yaw": 4.534901503803339,
       "pitch": 0,
       "title": "Upstream \u00b7 Day 2 - Stop 129 \u00b7 100 ft",
       "text": "",
@@ -22,7 +22,7 @@
       "target": "img_20260429_115515_00_071"
     },
     {
-      "yaw": 0.0,
+      "yaw": 1.57893322722423,
       "pitch": 0,
       "title": "Downstream \u00b7 Day 2 - Stop 131 \u00b7 168 ft",
       "text": "",
@@ -40,7 +40,7 @@
   "basemap_url": "http://mt0.google.com/vt/lyrs=s&hl=en&x={x}&y={y}&z={z}",
   "mobile_1": 5000,
   "mobile_2": 0,
-  "heading_offset": null,
+  "heading_offset": 289.0879207513274,
   "overlays": [
     {
       "label": "Relative Elavtion Model (2024 LiDAR)",
@@ -53,5 +53,6 @@
   "alt_checked": true,
   "alt": 74.43,
   "float": true,
-  "assets_base": "https://pub-f83252282dea4a2a827efeea248a20ba.r2.dev/wria13_middledeschutesfloat2026/tiles/img_20260429_115549_00_072/"
+  "assets_base": "https://pub-f83252282dea4a2a827efeea248a20ba.r2.dev/wria13_middledeschutesfloat2026/tiles/img_20260429_115549_00_072/",
+  "heading_confirmed": true
 }
